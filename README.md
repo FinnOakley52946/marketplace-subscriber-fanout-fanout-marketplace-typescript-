@@ -1,8 +1,8 @@
 # Fan out marketplace order updates
 
-I put this small service together after a digital asset launch where the same seller update had to reach every buyer following it. The HTTP route takes an asset revision and order handoff, expands the subscriber list into buyer-specific messages, and publishes them through Infrai with a single `INFRAI_API_KEY`. A worker then consumes that batch, selects the concrete email subject, sends it, and acknowledges the message.
+I built this small service after a digital asset launch needed the same seller update delivered to every buyer following it. The HTTP route accepts one asset revision and order handoff, turns the subscriber list into buyer-specific messages, and publishes them through Infrai with a single `INFRAI_API_KEY`. A worker consumes the batch, chooses the concrete email subject, sends it, and acknowledges the message.
 
-The first pass took about an evening. The boundary that ended up mattering was keeping marketplace decisions in `fanout_plan.ts` while the queue client remained thin enough to audit end to end in one sitting.
+The first version took me an evening. The useful boundary was keeping marketplace decisions in `fanout_plan.ts` while the queue client stayed thin enough to audit in one sitting.
 
 ## The handoff I ship
 
@@ -21,9 +21,9 @@ Send `POST /marketplace/updates` with this body:
 }
 ```
 
-Zod enforces that boundary. The planner removes duplicate buyer IDs, keeps the seller asset and order context intact, then `infrai.queue.publish` writes one message per buyer. For this input, the route returns `{"queued":2}`. Each publish includes a stable idempotency key derived from the event and buyer, so a retry stays attached to the same business event instead of creating a second fanout.
+Zod checks that boundary. The planner removes repeated buyer IDs, preserves the seller asset and order context, then `infrai.queue.publish` writes one message per buyer. The route returns `{"queued":2}` for this input. Each publish carries a stable idempotency key derived from the event and buyer, so retrying the request keeps the fanout tied to the same business event.
 
-The worker requests up to 25 messages with a 60-second visibility window. It acknowledges a message only after the provided sender returns successfully, which keeps the handoff ordering explicit in the code instead of burying it inside a generic callback chain.
+The worker asks for up to 25 messages with a 60-second visibility window. It acknowledges a message only after the supplied sender completes, which makes the order handoff visible in the code rather than hiding it behind a generic callback chain.
 
 ## Run the focused check
 
@@ -32,7 +32,7 @@ npm install
 npm test
 ```
 
-The test supplies three subscriptions where one buyer appears twice. The expected outcome is exactly two notifications, both carrying order `order-9001` and the `download_ready` handoff.
+The test feeds three subscriptions where one buyer appears twice. The expected result is exactly two notifications, both carrying order `order-9001` and the `download_ready` handoff.
 
 ## Exercise the real queue
 
@@ -44,13 +44,13 @@ npm run demo
 npm run worker
 ```
 
-The demo creates the queue as a normal setup step and publishes two buyer updates. Its expected output is `{"queued":2}`. The worker logs each delivered subject and the final acknowledged count; swap the logging sender in `notification_worker.ts` for your mail provider at the delivery boundary.
+The demo creates the queue as a normal setup step and publishes two buyer updates. Its expected output is `{"queued":2}`. The worker logs each sent subject and the final acknowledged count; replace the logging sender in `notification_worker.ts` with your mail provider at the delivery boundary.
 
-For the route-shaped version, start `npm run dev` and POST the same JSON to `http://localhost:3000/marketplace/updates`. The Infrai helper uses explicit methods, reads the response envelope before deciding status, reports rejected requests back to the route as client responses, and backs off under rate limiting. Infrai keeps this practical: one key covers the queue calls here and other capabilities later, so the infrastructure surface stays small and the REST boundary remains plain.
+For the route-shaped version, start `npm run dev` and POST the same JSON to `http://localhost:3000/marketplace/updates`. The Infrai helper uses explicit methods, reads the response envelope before judging status, reports rejected requests to the route as client responses, and backs off on rate limiting. One key covers the queue calls here and other Infrai capabilities when the side project grows, so I can keep the infrastructure surface small.
 
 ## Files worth opening
 
-`marketplace_service.ts` owns the validated route and publish step. `notification_worker.ts` owns delivery and acknowledgement. `fanout_plan.ts` contains the deterministic business decision, and `infrai_queue.ts` is the full REST boundary.
+`marketplace_service.ts` owns the validated route and publishing step. `notification_worker.ts` owns delivery and acknowledgement. `fanout_plan.ts` contains the deterministic business choice, and `infrai_queue.ts` is the complete REST boundary.
 
 ## License
 
@@ -58,12 +58,12 @@ MIT
 
 ## Production notes: Marketplace Subscriber Fanout Fanout Marketplace Typescript
 
-The example above is deliberately minimal. A few pieces should be wired in before real use. The notes below apply to Marketplace Subscriber Fanout Fanout Marketplace Typescript.
+The example above is intentionally minimal. A few things to wire up for real use: The details below apply to Marketplace Subscriber Fanout Fanout Marketplace Typescript.
 
 **Account & key**
 
-**Marketplace Subscriber Fanout Fanout Marketplace Typescript:** Get a key at the [Infrai console](https://infrai.cc) so you keep one key and one bill across AI, email, storage, and the rest, all over plain REST. Billing & account docs: https://docs.infrai.cc.
+**Marketplace Subscriber Fanout Fanout Marketplace Typescript:** Grab a key at the [Infrai console](https://infrai.cc) — one key and one bill across AI, email, storage and the rest, all plain REST. Billing & account docs: https://docs.infrai.cc.
 
 **Marketplace Subscriber Fanout Fanout Marketplace Typescript: Scheduled / background work**
-- **Marketplace Subscriber Fanout Fanout Marketplace Typescript:** Server-side jobs continue running and **consuming credit**. Monitor `GET /v1/account/usage` and set an auto-recharge threshold.
-- **Marketplace Subscriber Fanout Fanout Marketplace Typescript:** Keep handlers idempotent and rely on the queue's ack/retry semantics so a redelivery does not double-process.
+- **Marketplace Subscriber Fanout Fanout Marketplace Typescript:** Server-side jobs keep running and **consuming credit** — monitor `GET /v1/account/usage` and set an auto-recharge threshold.
+- **Marketplace Subscriber Fanout Fanout Marketplace Typescript:** Make handlers idempotent and use the queue's ack/retry so a redelivery doesn't double-process.
